@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+latest-pilot.json
+state/

@@ -1,0 +1,8 @@
+[project]
+name = "prosper-t9-indexer"
+version = "0.1.0"
+description = "Metadata-only, idle-safe T9 storage index pilot"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
