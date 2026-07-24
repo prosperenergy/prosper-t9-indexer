@@ -7,8 +7,10 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
-    <string>__REPO_ROOT__/scripts/idle_safe_scan.sh</string>
+    <string>__REPO_ROOT__/scripts/idle_safe_stage.sh</string>
   </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO_ROOT__</string>
   <key>StartInterval</key>
   <integer>1800</integer>
   <key>ThrottleInterval</key>

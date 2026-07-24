@@ -36,6 +36,7 @@ from t9_indexer import (  # noqa: E402
     idle_gate,
     iter_files,
     redis_call,
+    sensitivity_for,
     utc_now,
 )
 
@@ -46,6 +47,8 @@ DEFAULT_MAX_FILES = 250
 DEFAULT_MAX_BYTES = 2 * 1024**3
 DEFAULT_MAX_DEPTH = 18
 ALLOWED_ROOT_NAMES = {"desktop", "downloads", "documents", "movies", "music", "pictures"}
+COMPLETE_STATUSES = {"verified", "already-verified"}
+PENDING_STATUSES = {"planned", "deferred"}
 
 
 @dataclass
@@ -171,6 +174,27 @@ def collision_destination(destination: Path, run_id: str) -> Path:
     return destination.with_name(f"{stem}--stage-{run_id[:10]}{suffix}")
 
 
+def write_detailed_manifest(manifest_path: Path, run_id: str, entries: Sequence[StageEntry]) -> None:
+    """Atomically write the path-bearing manifest as owner-only local state."""
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    detailed = {
+        "schema_version": STAGING_SCHEMA_VERSION,
+        "run_id": run_id,
+        "local_only": True,
+        "sources_released": 0,
+        "entries": [asdict(entry) for entry in entries],
+    }
+    temporary = manifest_path.with_name(f".{manifest_path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(detailed, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, manifest_path)
+        os.chmod(manifest_path, 0o600)
+    finally:
+        if temporary.exists():
+            temporary.unlink(missing_ok=True)
+
+
 def copy_with_metadata(source: Path, destination: Path) -> None:
     ditto = Path("/usr/bin/ditto")
     if not ditto.exists():
@@ -267,17 +291,8 @@ def stage_candidates(
         stats.excluded_entries += traversal.excluded_entries
         stats.protected_entries += traversal.protected_entries
 
-    manifest_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = manifest_dir / f"stage-{run_id}.json"
-    detailed = {
-        "schema_version": STAGING_SCHEMA_VERSION,
-        "run_id": run_id,
-        "local_only": True,
-        "sources_released": 0,
-        "entries": [asdict(entry) for entry in stats.entries],
-    }
-    manifest_path.write_text(json.dumps(detailed, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.chmod(manifest_path, 0o600)
+    write_detailed_manifest(manifest_path, run_id, stats.entries)
     status = "completed" if not stats.failed_files else "completed-with-errors"
     summary = stats.public_summary(utc_now(), manifest_path, status)
     return summary, manifest_path
@@ -318,6 +333,156 @@ def stage_entry(entry: StageEntry, run_id: str) -> None:
         entry.reason = f"verification-error:{type(exc).__name__}"
 
 
+def is_within(path: Path, parent: Path) -> bool:
+    """Resolve existing symlinks before accepting a path as inside a safe zone."""
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def read_resume_manifest(manifest_path: Path) -> tuple[str, list[StageEntry]]:
+    """Load only an owner-only, source-retaining staging manifest."""
+    if not manifest_path.is_file():
+        raise RuntimeError("resume manifest is unavailable")
+    if manifest_path.stat().st_mode & 0o077:
+        raise RuntimeError("resume manifest permissions are not owner-only")
+    try:
+        detailed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("resume manifest is unreadable") from exc
+    if detailed.get("schema_version") != STAGING_SCHEMA_VERSION:
+        raise RuntimeError("resume manifest schema is unsupported")
+    if detailed.get("local_only") is not True or detailed.get("sources_released") != 0:
+        raise RuntimeError("resume manifest does not preserve sources")
+    run_id = detailed.get("run_id")
+    raw_entries = detailed.get("entries")
+    if not isinstance(run_id, str) or len(run_id) < 10 or not isinstance(raw_entries, list):
+        raise RuntimeError("resume manifest structure is invalid")
+    try:
+        entries = [StageEntry(**raw_entry) for raw_entry in raw_entries]
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("resume manifest entries are invalid") from exc
+    return run_id, entries
+
+
+def validate_resume_entry(entry: StageEntry, target_root: Path) -> tuple[bool, str]:
+    """Reject any entry that could leave the original safe staging contract."""
+    source = Path(entry.source)
+    source_root = Path(entry.source_root)
+    destination = Path(entry.destination)
+    inbox_root = target_root / "00_INBOX"
+    if not is_allowed_root(source_root) or not source_root.is_dir():
+        return False, "invalid-source-root"
+    if not source.exists() or source.is_symlink() or not source.is_file():
+        return False, "source-unavailable"
+    if not is_within(source, source_root):
+        return False, "source-escaped-root"
+    try:
+        if str(safe_relative(source, source_root)) != entry.relative_path:
+            return False, "source-relative-path-mismatch"
+    except ValueError:
+        return False, "unsafe-source-relative-path"
+    if sensitivity_for(source) != "normal":
+        return False, "source-no-longer-eligible"
+    try:
+        age_seconds = time.time() - source.stat(follow_symlinks=False).st_mtime
+    except OSError:
+        return False, "source-unavailable"
+    if age_seconds < SAFETY_HOLD_SECONDS:
+        return False, "deferred-safety-hold"
+    if not is_within(destination, inbox_root):
+        return False, "unsafe-staged-destination"
+    return True, ""
+
+
+def verified_destination_is_intact(entry: StageEntry, target_root: Path) -> bool:
+    """Confirm a completed entry still has its exact verified staged copy."""
+    destination = Path(entry.destination)
+    if not is_within(destination, target_root / "00_INBOX"):
+        return False
+    if not destination.is_file() or destination.is_symlink():
+        return False
+    if not entry.destination_sha256 or not entry.destination_xattr_sha256:
+        return False
+    try:
+        return (
+            sha256_file(destination) == entry.destination_sha256
+            and xattr_digest(destination) == entry.destination_xattr_sha256
+        )
+    except (OSError, RuntimeError):
+        return False
+
+
+def apply_plan_manifest(
+    manifest_path: Path,
+    target_root: Path,
+    throttle_ms: int,
+) -> tuple[dict[str, Any], Path]:
+    """Resume exactly one approved plan without discovering or duplicating files."""
+    if not target_root.is_dir() or not os.access(target_root, os.W_OK):
+        raise RuntimeError("T9 target root is unavailable or not writable")
+    run_id, entries = read_resume_manifest(manifest_path)
+    stats = StageStats(run_id=run_id, started_at=utc_now(), apply=True)
+    stats.scanned_files = len(entries)
+    stats.planned_files = len(entries)
+    stats.planned_bytes = sum(max(0, entry.size_bytes) for entry in entries)
+
+    for index, entry in enumerate(entries, start=1):
+        if entry.status in COMPLETE_STATUSES and verified_destination_is_intact(entry, target_root):
+            stats.already_verified_files += 1
+            continue
+        if entry.status in COMPLETE_STATUSES:
+            entry.status = "planned"
+            entry.reason = "staged-copy-needs-repair"
+        if entry.status == "failed":
+            # A failed verification needs explicit review; never loop-retry it in the background.
+            continue
+        if entry.status not in PENDING_STATUSES:
+            entry.status = "failed"
+            entry.reason = "unsupported-manifest-status"
+            continue
+
+        eligible, reason = validate_resume_entry(entry, target_root)
+        if not eligible:
+            if reason == "deferred-safety-hold":
+                entry.status = "deferred"
+            else:
+                entry.status = "failed"
+            entry.reason = reason
+            write_detailed_manifest(manifest_path, run_id, entries)
+            continue
+
+        try:
+            entry.size_bytes = Path(entry.source).stat(follow_symlinks=False).st_size
+            stage_entry(entry, run_id)
+        except OSError:
+            entry.status = "failed"
+            entry.reason = "verification-error:OSError"
+        if entry.status == "verified":
+            stats.copied_files += 1
+            stats.copied_bytes += entry.size_bytes
+        write_detailed_manifest(manifest_path, run_id, entries)
+        if index % 25 == 0 and throttle_ms:
+            time.sleep(throttle_ms / 1000)
+
+    stats.planned_bytes = sum(max(0, entry.size_bytes) for entry in entries)
+    stats.verified_files = sum(entry.status in COMPLETE_STATUSES for entry in entries)
+    stats.failed_files = sum(entry.status == "failed" for entry in entries)
+    stats.skipped_files = sum(entry.status == "deferred" for entry in entries)
+    if stats.failed_files:
+        status = "completed-with-errors"
+    elif stats.verified_files == stats.planned_files and stats.copied_files == 0:
+        status = "already-complete"
+    elif stats.verified_files == stats.planned_files:
+        status = "completed"
+    else:
+        status = "deferred"
+    write_detailed_manifest(manifest_path, run_id, entries)
+    return stats.public_summary(utc_now(), manifest_path, status), manifest_path
+
+
 def two_step_idle_gate(min_cpu_idle: float, min_user_idle_seconds: int, min_free_gib: float) -> dict[str, Any]:
     first = idle_gate(min_cpu_idle, min_user_idle_seconds, min_free_gib)
     if not first["passed"]:
@@ -353,7 +518,9 @@ def write_redis_stage_proof(summary: dict[str, Any]) -> dict[str, Any]:
 
 def parser() -> argparse.ArgumentParser:
     value = argparse.ArgumentParser(description=__doc__)
-    value.add_argument("--root", action="append", required=True, type=Path, help="Desktop, Downloads, Documents, Movies, Music, or Pictures root")
+    source = value.add_mutually_exclusive_group(required=True)
+    source.add_argument("--root", action="append", type=Path, help="Desktop, Downloads, Documents, Movies, Music, or Pictures root")
+    source.add_argument("--resume-manifest", type=Path, help="resume one existing local-only staging manifest")
     value.add_argument("--target-root", type=Path, default=T9_ROOT)
     value.add_argument("--manifest-dir", type=Path, default=DEFAULT_MANIFEST_DIR)
     value.add_argument("--max-files", type=int, default=DEFAULT_MAX_FILES)
@@ -378,11 +545,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not gate["passed"]:
             print(json.dumps({"status": "idle-gate-blocked", "gate": gate}, indent=2, sort_keys=True))
             return 3
-    roots = [root.expanduser().absolute() for root in args.root]
-    summary, _ = stage_candidates(
-        roots, args.target_root, args.manifest_dir, args.max_files, args.max_bytes,
-        args.max_depth, args.throttle_ms, args.apply,
-    )
+    if args.resume_manifest:
+        if not args.apply:
+            raise SystemExit("--resume-manifest requires --apply")
+        summary, _ = apply_plan_manifest(
+            args.resume_manifest.expanduser().absolute(), args.target_root, args.throttle_ms,
+        )
+    else:
+        roots = [root.expanduser().absolute() for root in args.root]
+        summary, _ = stage_candidates(
+            roots, args.target_root, args.manifest_dir, args.max_files, args.max_bytes,
+            args.max_depth, args.throttle_ms, args.apply,
+        )
     if args.redis_proof and args.apply:
         summary["redis_proof"] = write_redis_stage_proof(summary)
     print(json.dumps(summary, indent=2, sort_keys=True))

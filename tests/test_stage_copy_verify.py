@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.stage_copy_verify import sha256_file, stage_candidates
+from scripts.stage_copy_verify import apply_plan_manifest, sha256_file, stage_candidates
 
 
 class StageCopyVerifyTests(unittest.TestCase):
@@ -82,6 +82,42 @@ class StageCopyVerifyTests(unittest.TestCase):
         self.assertGreaterEqual(summary["protected_entries_not_staged"], 1)
         self.assertTrue(secret.exists())
         self.assertEqual(details["entries"], [])
+
+    def test_resume_plan_copies_once_then_becomes_a_noop(self):
+        source = self.old_file("nested/report.txt", "resumable copy")
+        before_hash = sha256_file(source)
+        _, manifest = self.run_stage(apply=False)
+
+        first, _ = apply_plan_manifest(manifest, self.target_root, throttle_ms=0)
+        details = json.loads(manifest.read_text(encoding="utf-8"))
+        destination = Path(details["entries"][0]["destination"])
+        second, _ = apply_plan_manifest(manifest, self.target_root, throttle_ms=0)
+
+        self.assertEqual(first["status"], "completed")
+        self.assertEqual(first["copied_files"], 1)
+        self.assertEqual(first["verified_files"], 1)
+        self.assertTrue(source.exists())
+        self.assertEqual(sha256_file(source), before_hash)
+        self.assertTrue(destination.exists())
+        self.assertEqual(second["status"], "already-complete")
+        self.assertEqual(second["copied_files"], 0)
+        self.assertEqual(second["already_verified_files"], 1)
+
+    def test_resume_rejects_an_outside_t9_destination(self):
+        source = self.old_file("report.txt")
+        _, manifest = self.run_stage(apply=False)
+        details = json.loads(manifest.read_text(encoding="utf-8"))
+        details["entries"][0]["destination"] = str(self.base / "outside-t9" / "report.txt")
+        manifest.write_text(json.dumps(details), encoding="utf-8")
+        os.chmod(manifest, 0o600)
+
+        summary, _ = apply_plan_manifest(manifest, self.target_root, throttle_ms=0)
+        updated = json.loads(manifest.read_text(encoding="utf-8"))
+
+        self.assertEqual(summary["status"], "completed-with-errors")
+        self.assertEqual(summary["failed_files"], 1)
+        self.assertEqual(updated["entries"][0]["reason"], "unsafe-staged-destination")
+        self.assertTrue(source.exists())
 
 
 if __name__ == "__main__":
