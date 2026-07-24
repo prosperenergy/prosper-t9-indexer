@@ -9,25 +9,17 @@
     <string>/bin/zsh</string>
     <string>__REPO_ROOT__/scripts/idle_safe_stage.sh</string>
   </array>
-  <key>WorkingDirectory</key>
-  <string>__REPO_ROOT__</string>
   <key>StartInterval</key>
   <integer>1800</integer>
   <key>ThrottleInterval</key>
   <integer>300</integer>
-  <key>Nice</key>
-  <integer>15</integer>
-  <key>ProcessType</key>
-  <string>Background</string>
-  <key>LowPriorityIO</key>
-  <true/>
   <key>RunAtLoad</key>
   <false/>
   <key>KeepAlive</key>
   <false/>
   <key>StandardOutPath</key>
-  <string>/Volumes/T9/04_Fleet-Ops/Control-Plane/t9-indexer/launchd.stdout.log</string>
+  <string>__LOG_DIR__/t9-indexer.stdout.log</string>
   <key>StandardErrorPath</key>
-  <string>/Volumes/T9/04_Fleet-Ops/Control-Plane/t9-indexer/launchd.stderr.log</string>
+  <string>__LOG_DIR__/t9-indexer.stderr.log</string>
 </dict>
 </plist>

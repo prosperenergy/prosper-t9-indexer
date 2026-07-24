@@ -86,7 +86,7 @@ class StageStats:
     truncated: bool = False
     entries: list[StageEntry] = field(default_factory=list)
 
-    def public_summary(self, completed_at: str, manifest_path: Path, status: str) -> dict[str, Any]:
+    def public_summary(self, completed_at: str, _manifest_path: Path, status: str) -> dict[str, Any]:
         return {
             "schema_version": STAGING_SCHEMA_VERSION,
             "run_id": self.run_id,
@@ -108,7 +108,7 @@ class StageStats:
             "excluded_entries": self.excluded_entries,
             "protected_entries_not_staged": self.protected_entries,
             "truncated": self.truncated,
-            "local_manifest": str(manifest_path),
+            "local_manifest_stored": True,
             "privacy": {
                 "raw_paths_external": False,
                 "file_contents_external": False,

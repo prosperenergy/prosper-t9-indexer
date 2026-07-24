@@ -24,3 +24,11 @@ Only an exact match is `verified`. Any mismatch leaves both files in place and m
 ## Release Gate
 
 No staged source is released in this phase. After Craig reviews a verified manifest, a separate exact approval is required for any source move, archive, or deletion. The rollback state is simply the intact original plus the local staging manifest.
+
+## Recurring Resume Gate
+
+- A recurring worker may resume only a named, owner-only manifest that asserts `local_only=true` and `sources_released=0`.
+- It validates each source root, source-relative path, sensitivity, 30-minute hold, and destination containment under T9 `00_INBOX` before a copy.
+- It treats a verified matching destination as complete and never creates a duplicate. A missing or changed destination is repaired only by a new verified copy; a failed entry is not background-retried.
+- The current worker runs at most once every 30 minutes and requires two successful idle gates twenty seconds apart: T9 writable with at least 100 GiB free, CPU at least 85 percent idle, and user idle for at least 10 minutes.
+- The macOS LaunchAgent path remains disabled because it lacks permission to open T9 files on this host. A detached screen worker, started in the T9-authorized user session, is the active low-impact fallback. It continues through the current login session; reboot persistence needs a separately approved native privacy authorization.

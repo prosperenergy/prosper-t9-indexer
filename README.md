@@ -1,6 +1,6 @@
 # Prosper T9 Indexer
 
-An intentionally non-destructive storage-index pilot for the T9. It creates a local SQLite FTS catalog and a route-review plan from file metadata only. It has no move, copy, delete, process-close, credential, or scheduler activation command.
+An intentionally source-preserving storage-index and staging system for the T9. It creates a local SQLite FTS catalog and a route-review plan from file metadata only, then can copy one explicitly approved batch to T9 and verify it without moving, deleting, or releasing the original.
 
 The local catalog is the full private map. Redis receives only aggregate pilot telemetry; raw paths, filenames, hashes, and contents stay out of Redis, Supabase, and GitHub.
 
@@ -20,11 +20,13 @@ The command stores the local catalog at `/Volumes/T9/04_Fleet-Ops/Control-Plane/
 
 To publish a redacted durable summary after a run, source the local Prosper environment and run `scripts/publish_supabase_summary.py` against that manifest. It uses only the existing `knowledge_base` and `agent_activity_log` tables and refuses any manifest that fails the privacy contract.
 
-## Automation contract (not activated)
+## Recurring staging contract
 
-The future launchd wrapper must run no more often than every 30 minutes, use `nice 15`, require two consecutive idle checks, stop on user activity, cap each batch at 250 files or 2 GB, and use FSEvents deltas rather than recurring broad scans. It must never traverse protected or runtime trees.
+The active worker runs no more often than every 30 minutes, uses `nice 15`, requires two consecutive idle checks, and stops work on user activity. It resumes only the existing approved manifest: it does not rescan roots, discover new files, or create duplicate staging folders. It must never traverse protected or runtime trees.
 
-`scripts/idle_safe_scan.sh` and `launchd/com.prosper.t9-indexer.plist.template` are intentionally uninstalled templates. They cannot activate themselves; loading the agent remains a later, separate approval gate.
+`scripts/idle_safe_stage_loop.sh` is started through `scripts/start_idle_safe_stage_worker.sh` in a detached screen session. That preserves the interactive user's T9 authorization, which macOS does not extend to LaunchAgent processes on this machine. The LaunchAgent plist is retained as a disabled template for a future native, T9-authorized persistent helper; it must not be re-enabled until that boundary is explicitly resolved.
+
+The worker's only non-T9 artifact is a tiny macOS operational log. The detailed manifest, catalog, and staged data remain on T9. It survives while the logged-in session remains active; a reboot-safe implementation requires an explicit T9 privacy authorization rather than bypassing macOS controls.
 
 ## Approved staging phase
 
@@ -42,6 +44,14 @@ nice -n 15 python3 scripts/stage_copy_verify.py \
 ```
 
 It requires two idle checks, copies with macOS metadata preservation, verifies SHA-256 plus extended attributes, keeps source files in place, and writes a local owner-only manifest. It never releases a source; that remains a separate exact approval.
+
+To resume that exact plan without rediscovery, use:
+
+```sh
+nice -n 15 python3 scripts/stage_copy_verify.py \
+  --resume-manifest /Volumes/T9/04_Fleet-Ops/Control-Plane/t9-indexer/staging/<approved-plan>.json \
+  --apply --require-idle --redis-proof
+```
 
 ## Redis design
 
