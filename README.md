@@ -26,6 +26,23 @@ The future launchd wrapper must run no more often than every 30 minutes, use `ni
 
 `scripts/idle_safe_scan.sh` and `launchd/com.prosper.t9-indexer.plist.template` are intentionally uninstalled templates. They cannot activate themselves; loading the agent remains a later, separate approval gate.
 
+## Approved staging phase
+
+When Craig gives the separate staging GO, use the copy-and-verify engine for deterministic intake roots first:
+
+```sh
+nice -n 15 python3 scripts/stage_copy_verify.py \
+  --root "$HOME/Desktop" \
+  --root "$HOME/Downloads" \
+  --max-files 250 \
+  --max-bytes 2147483648 \
+  --apply \
+  --require-idle \
+  --redis-proof
+```
+
+It requires two idle checks, copies with macOS metadata preservation, verifies SHA-256 plus extended attributes, keeps source files in place, and writes a local owner-only manifest. It never releases a source; that remains a separate exact approval.
+
 ## Redis design
 
 The pilot proves JSON, RediSearch, Streams, TimeSeries, Bloom, Cuckoo, TopK, Count-Min Sketch, t-digest, and an atomic Lua transition using aggregate-only values. Vector Set is deliberately deferred until a safe-text/embedding policy is approved; filenames and file contents are not embedded. Redis Functions are deferred until the idempotent worker contract is approved.
