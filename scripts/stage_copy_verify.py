@@ -324,7 +324,7 @@ def stage_entry(entry: StageEntry, run_id: str) -> None:
         verified = (
             entry.source_sha256_before == entry.destination_sha256 == entry.source_sha256_after
             and entry.source_xattr_sha256 == entry.destination_xattr_sha256
-            and source.stat(follow_symlinks=False).st_size == destination.stat(follow_symlinks=False).st_size
+            and source.lstat().st_size == destination.lstat().st_size
         )
         entry.status = "verified" if verified else "failed"
         entry.reason = "copy-and-checksum-xattr-verified" if verified else "verification-mismatch-source-retained"
@@ -387,7 +387,7 @@ def validate_resume_entry(entry: StageEntry, target_root: Path) -> tuple[bool, s
     if sensitivity_for(source) != "normal":
         return False, "source-no-longer-eligible"
     try:
-        age_seconds = time.time() - source.stat(follow_symlinks=False).st_mtime
+        age_seconds = time.time() - source.lstat().st_mtime
     except OSError:
         return False, "source-unavailable"
     if age_seconds < SAFETY_HOLD_SECONDS:
@@ -455,7 +455,7 @@ def apply_plan_manifest(
             continue
 
         try:
-            entry.size_bytes = Path(entry.source).stat(follow_symlinks=False).st_size
+            entry.size_bytes = Path(entry.source).lstat().st_size
             stage_entry(entry, run_id)
         except OSError:
             entry.status = "failed"
