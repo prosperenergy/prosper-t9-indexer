@@ -4,6 +4,12 @@ An intentionally source-preserving storage-index and staging system for the T9. 
 
 The local catalog is the full private map. Redis receives only aggregate pilot telemetry; raw paths, filenames, hashes, and contents stay out of Redis, Supabase, and GitHub.
 
+## Zoom Media Studio
+
+The T9 Indexer is also the code home for the private Zoom-media workflow. It catalogs and verifies media locally; it does not store or publish recordings. The companion workflow keeps originals in the T9 archive and a private Google Drive media library, then sends only privacy-screened social candidates into a separate review queue.
+
+See [`docs/zoom-media-studio.md`](docs/zoom-media-studio.md) and [`config/zoom-media-studio.example.json`](config/zoom-media-studio.example.json). These files are intentionally generic: real Drive links, recording paths, transcript content, customer identities, hashes, and manifests remain local.
+
 ## Pilot use
 
 ```sh

@@ -6,3 +6,11 @@ __pycache__/
 *.sqlite-wal
 latest-pilot.json
 state/
+# Customer media remains on T9 and in the private media archive, never in Git.
+*.mp4
+*.m4a
+*.mov
+*.vtt
+*.srt
+*.zoom
+zoom-media-manifests/

@@ -435,7 +435,7 @@ def build_record(path: Path, source_root: Path, now_epoch: float) -> FileRecord 
     if sensitivity == "protected":
         return None
     try:
-        stat = path.stat(follow_symlinks=False)
+        stat = path.lstat()
     except OSError:
         return None
     modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)

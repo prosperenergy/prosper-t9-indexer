@@ -1,0 +1,25 @@
+{
+  "archive": {
+    "t9_root_env": "ZOOM_T9_ARCHIVE_ROOT",
+    "drive_root_env": "ZOOM_PRIVATE_DRIVE_FOLDER_ID"
+  },
+  "lanes": {
+    "originals": "01 Originals",
+    "transcripts_and_notes": "02 Transcripts & Notes",
+    "clip_queue": "03 Clip Queue",
+    "review_ready_clips": "04 Review-Ready Clips",
+    "manifests": "99 Manifests"
+  },
+  "privacy": {
+    "raw_media_never_in_git": true,
+    "raw_media_never_in_public_drive_folder": true,
+    "social_clips_require_review": true,
+    "publish_to_social": false
+  },
+  "ingest": {
+    "copy_then_verify": true,
+    "verify_sha256": true,
+    "preserve_originals": true,
+    "delete_source_after_upload": false
+  }
+}
