@@ -34,6 +34,12 @@ The active worker runs no more often than every 30 minutes, uses `nice 15`, requ
 
 The worker's only non-T9 artifact is a tiny macOS operational log. The detailed manifest, catalog, and staged data remain on T9. It survives while the logged-in session remains active; a reboot-safe implementation requires an explicit T9 privacy authorization rather than bypassing macOS controls.
 
+## Durable AI workspace routing
+
+`scripts/idle_safe_ai_migration.sh` is called by the same 30-minute screen worker. It handles only the explicitly named durable Codex workspace. After two idle checks and a no-open-files check, it copies the whole tree to T9 with macOS metadata, compares aggregate content and metadata digests before and after the copy, replaces the original directory with a symlink to T9, verifies that link, and only then releases the local tree. Resuming work or changing a source during the check retains the original.
+
+Live application databases, SQLite journals, plugin runtimes, and caches stay on the internal drive: moving those to removable storage would make the running AI apps slower or unstable. New durable downloads and path-preserved workspaces are routed to T9 instead.
+
 ## Approved staging phase
 
 When Craig gives the separate staging GO, use the copy-and-verify engine for deterministic intake roots first:

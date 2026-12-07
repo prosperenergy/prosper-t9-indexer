@@ -21,7 +21,9 @@ exec >> "$LOG_DIR/t9-indexer-screen.log" 2>&1
 while true; do
   print -r -- "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ) stage-worker tick-start"
   /bin/zsh "$REPO_ROOT/scripts/idle_safe_stage.sh"
-  result=$?
-  print -r -- "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ) stage-worker tick-finish exit=$result next-in-seconds=$INTERVAL_SECONDS"
+  stage_result=$?
+  /bin/zsh "$REPO_ROOT/scripts/idle_safe_ai_migration.sh"
+  ai_result=$?
+  print -r -- "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ) stage-worker tick-finish stage-exit=$stage_result ai-migration-exit=$ai_result next-in-seconds=$INTERVAL_SECONDS"
   /bin/sleep "$INTERVAL_SECONDS"
 done
