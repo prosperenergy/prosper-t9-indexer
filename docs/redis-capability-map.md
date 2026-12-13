@@ -3,7 +3,7 @@
 The T9 indexer targets **Valkey** (BSD-3, wire-compatible with Redis OSS through 7.2) as the hot coordination layer. Use `valkey/valkey:8` for core data structures, Streams, and Lua, or `valkey/valkey-bundle` when JSON, Search, Bloom, or similar module coverage is required. Redis 7.4+ commands, Redis Graph, RedisGears, and Redis Functions are not assumed.
 
 
-The T9 indexer uses Valkey as a bounded hot coordination/search layer, never as a full file archive. The complete private catalog is local SQLite/FTS on T9.
+The T9 indexer uses Valkey as a bounded hot coordination/search layer, never as a full file archive. The complete catalog is stored in SQLite on T9.
 
 | Capability | Use | Privacy / capacity rule |
 | --- | --- | --- |
