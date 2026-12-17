@@ -10,6 +10,22 @@ The T9 Indexer is also the code home for the Zoom media workflow. It catalogs an
 
 See [`docs/zoom-media-studio.md`](docs/zoom-media-studio.md) and [`config/zoom-media-studio.example.json`](config/zoom-media-studio.example.json). These files are intentionally generic: real Drive links, recording paths, transcript content, customer identities, hashes, and manifests remain local.
 
+## Internal-drive indexing (Macintosh HD)
+
+The indexer supports internal disks as well as T9. For an internal-drive inventory, specify a local owner-only catalog and manifest explicitly. Use the existing protected/runtime exclusions; do not follow symlinks or index secrets. This is metadata-only, not content extraction.
+
+```sh
+umask 077
+mkdir -p "$HOME/.prosper/macmini-index"
+nice -n 15 python3 t9_indexer.py scan \
+  --root "$HOME" \
+  --database "$HOME/.prosper/macmini-index/catalog.sqlite" \
+  --manifest "$HOME/.prosper/macmini-index/manifest.json" \
+  --max-files 500000 --max-depth 64 --throttle-ms 5
+```
+
+Use selected non-overlapping roots for narrower scans. System and protected/runtime directories remain excluded. Check free space before scanning; a bounded scan may need additional passes. Keep catalogs and manifests local, never commit them. Internal-drive scanning does not authorize staging, deletion, external publication or scheduler activation.
+
 ## Pilot use
 
 ```sh
